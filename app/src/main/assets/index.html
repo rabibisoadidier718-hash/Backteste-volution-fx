@@ -13,7 +13,7 @@ canvas{width:100%;height:100%;min-width:0;min-height:0;touch-action:none;display
 label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
 [data-p]{flex:1 0 auto;padding:8px 3px;font-size:12px}
 </style></head><body>
-<div class="bar" style="flex-wrap:wrap"><button data-p="market" id="symb">Marchés</button><button data-p="ind">Indicateurs</button><button data-p="tf" id="tfb">M15</button><button data-p="tool">Outils</button><button data-p="screen">Écrans</button><button data-p="style">Couleurs</button><button data-p="data">⚙ Paramètres</button></div>
+<div class="bar" style="flex-wrap:wrap"><button data-p="market" id="symb">Marchés</button><button data-p="ind">Indicateurs</button><button data-p="tf" id="tfb">M15</button><button data-p="tool">Outils</button><button data-p="screen">Écrans</button><button data-p="style">Graphique</button><button data-p="data">⚙ Paramètres</button></div>
 <div id="msg"></div>
 <div id="grid"></div>
 <div class="bar"><button id="buy" class="buy">BUY</button><button id="sell" class="sell">SELL</button><button id="closeall">Fermer</button><span id="pnl">Aucune position</span></div>
@@ -26,7 +26,7 @@ const MAIN=['M1','M5','M15','M30','H1','H2','H4','D1','W','MN'];
 const TF={M1:1,M5:5,M15:15,M30:30,H1:60,H2:120,H4:240,D1:'D',W:'W',MN:'M',M2:2,M3:3,M4:4,M10:10,M20:20,M45:45,H3:180,H6:360,H8:480,H12:720,'3MN':'Q','6MN':'H','12MN':'Y'};
 let base=[],pos=0,timer=null,cutting=false,panes=[],active=0,tool=null,pending=null,drag=null;
 let on=store.get('on',{}),draws=store.get('draws_demo',[]),customs=store.get('customs',[]),alarms=[],orders=[],closed=[];
-const st=Object.assign({up:'#26a69a',down:'#ef5350',bg:'#0d121c',grid:true,sep:'D',vp:false,mp:false},store.get('style',{}));
+const st=Object.assign({up:'#26a69a',down:'#ef5350',bg:'#0d121c',grid:true,sep:'auto',type:'candle',vp:false,mp:false},store.get('style',{}));
 const msg=s=>$('msg').textContent=s;
 let curSym='demo';const saveDraws=()=>store.set('draws_'+curSym,draws);
 /* ---------- calculs ---------- */
@@ -100,12 +100,13 @@ function draw(p){const cv=p.cv,g=cv.getContext('2d'),r=window.devicePixelRatio||
  p.offset=Math.max(0,Math.min(p.offset,n-5));const end=n-p.offset,start=Math.max(0,end-p.count),view=bars.slice(start,end);
  const from=Math.max(0,start-1500),part=bars.slice(from,end),d={};for(const k of['o','h','l','c','v','t'])d[k]=part.map(b=>b[k]);
  const ind=activeInd(d),subs=ind.filter(x=>!x.over),sh=subs.length?Math.min(H*.18,H*.45/subs.length):0,mh=H-14-sh*subs.length,pw=W-AX,bw=pw/(p.count+PAD);
- let lo=Math.min(...view.map(b=>b.l)),hi=Math.max(...view.map(b=>b.h));const m=(hi-lo)*.08||lo*.001;lo-=m;hi+=m;
+ let lo=Math.min(...view.map(b=>b.l)),hi=Math.max(...view.map(b=>b.h));const m=(hi-lo)*.08||lo*.001;lo-=m;hi+=m;if(p.scale){const c=(lo+hi)/2+(p.shiftY||0),half=(hi-lo)/2*p.scale;lo=c-half;hi=c+half}
  const Y=v=>(hi-v)/(hi-lo)*mh,X=i=>(i-start+.5)*bw,dec=hi>500?2:hi>20?3:5;p.geo={start,bw,mh,lo,hi,Y,X,pw,dec};
  const light=parseInt(st.bg.slice(1,3),16)+parseInt(st.bg.slice(3,5),16)+parseInt(st.bg.slice(5,7),16)>380,ink=light?'#222':'#9aa6ba';
  const text=(s,x,y,c)=>{g.fillStyle=c||ink;g.fillText(s,x,y)},seg=(x1,y1,x2,y2,c,dash)=>{g.strokeStyle=c;g.setLineDash(dash||[]);g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();g.setLineDash([])};
  g.font='10px sans-serif';for(let i=1;i<6;i++){const v=lo+(hi-lo)*i/6;if(st.grid)seg(0,Y(v),pw,Y(v),'#8883');text(v.toFixed(dec),pw+3,Y(v)+3)}
- const u=TF[p.tf],fine=typeof u=='number'||st.sep!='D'&&u=='D'||st.sep=='M'&&u=='W';let lx=-99;if(st.sep&&fine)for(let i=Math.max(1,start);i<end;i++)if(key(bars[i-1].t,st.sep)!==key(bars[i].t,st.sep)){seg(X(i)-bw/2,0,X(i)-bw/2,H-14,'#5c7cbb',[4,4]);if(X(i)-lx>34){lx=X(i);text(new Date(bars[i].t*1000).toISOString().slice(5,10),lx,H-3)}}
+ const u=TF[p.tf],sp=st.sep!='auto'?st.sep:typeof u=='number'?(u<=60?'D':'W'):u=='D'?'M':'Y',fine=typeof u=='number'||sp!='D'&&u=='D'||sp=='M'&&u=='W'||sp=='Y';let lx=-99;
+ if(sp&&fine)for(let i=Math.max(1,start);i<end;i++)if(key(bars[i-1].t,sp)!==key(bars[i].t,sp)){seg(X(i)-bw/2,0,X(i)-bw/2,H-14,'#5c7cbb',[4,4]);if(X(i)-lx>34){lx=X(i);const day=new Date(bars[i].t*1000).toISOString();text(sp=='Y'?day.slice(0,4):day.slice(5,10),lx,H-3)}}
  const m1=base.slice(view[0].i,end<n?bars[end].i:pos);
  g.save();g.beginPath();g.rect(0,0,pw,mh);g.clip();
  if(st.vp){const R=60,h=Array(R).fill(0),bin=v=>Math.max(0,Math.min(R-1,Math.floor((v-lo)/(hi-lo)*R)));
@@ -117,7 +118,8 @@ function draw(p){const cv=p.cv,g=cv.getContext('2d'),r=window.devicePixelRatio||
    for(let j=Math.floor(b.l/step);j<=Math.floor(b.h/step);j++){if(!rows.has(j))rows.set(j,new Set());rows.get(j).add(per)}}
   for(const day of days.values()){const x=Math.max(0,X(idx(p,day.t))-bw/2),max=Math.max(...[...day.rows.values()].map(s=>s.size)),unit=Math.max(1.5,Math.min(6,pw*.3/max));
    for(const[j,s]of day.rows){g.fillStyle=s.size==max?'#ff9800bb':'#7e57c277';const y=Y((j+1)*step);g.fillRect(x,y,s.size*unit,Math.max(1,Y(j*step)-y-1))}}}
- view.forEach((b,k)=>{const x=X(start+k),c=b.c>=b.o?st.up:st.down;seg(x,Y(b.h),x,Y(b.l),c);g.fillStyle=c;g.fillRect(x-bw*.35,Math.min(Y(b.o),Y(b.c)),Math.max(1,bw*.7),Math.max(1,Math.abs(Y(b.o)-Y(b.c))))});
+ if(st.type=='line'){g.strokeStyle=st.up;g.beginPath();view.forEach((b,k)=>k?g.lineTo(X(start+k),Y(b.c)):g.moveTo(X(start),Y(b.c)));g.stroke()}
+ else view.forEach((b,k)=>{const x=X(start+k),c=b.c>=b.o?st.up:st.down;seg(x,Y(b.h),x,Y(b.l),c);if(st.type=='bar'){seg(x-bw*.4,Y(b.o),x,Y(b.o),c);seg(x,Y(b.c),x+bw*.4,Y(b.c),c)}else{g.fillStyle=c;g.fillRect(x-bw*.35,Math.min(Y(b.o),Y(b.c)),Math.max(1,bw*.7),Math.max(1,Math.abs(Y(b.o)-Y(b.c))))}});
  const line=(a,c,y)=>{g.strokeStyle=c;g.beginPath();let pen=false;for(let i=start;i<end;i++){const v=a[i-from];if(!num(v)){pen=false;continue}pen?g.lineTo(X(i),y(v)):g.moveTo(X(i),y(v));pen=true}g.stroke()};
  let ci=0;ind.filter(x=>x.over).forEach(x=>x.lines.forEach(a=>line(a,COL[ci++%8],Y)));
  for(const s of draws){const x1=X(idx(p,s.a.t)),y1=Y(s.a.p),x2=s.b?X(idx(p,s.b.t)):0,y2=s.b?Y(s.b.p):0,c='#29b6f6';
@@ -134,7 +136,8 @@ function draw(p){const cv=p.cv,g=cv.getContext('2d'),r=window.devicePixelRatio||
  const last=view[view.length-1].c;g.fillStyle=last>=view[view.length-1].o?st.up:st.down;g.fillRect(pw,Y(last)-7,AX,14);text(last.toFixed(dec),pw+3,Y(last)+3,'#fff');
  subs.forEach((s,k)=>{const top=mh+k*sh,vals=s.lines.flatMap(a=>a.slice(start-from)).filter(num);seg(0,top,W,top,'#8886');if(!vals.length)return;const a=Math.min(...vals),z=Math.max(...vals),y=v=>top+4+(z-v)/((z-a)||1)*(sh-8);
   s.lines.forEach((q,i)=>line(q,COL[i%8],y));text(s.name,4,top+11);text(+z.toPrecision(4),pw+3,top+11);text(+a.toPrecision(4),pw+3,top+sh-3)});
- text(p.tf,4,11);if(panes.length>1&&panes[active]==p){g.strokeStyle='#2962ff';g.strokeRect(1,1,W-2,H-2)}}
+ let cur=view[view.length-1];if(p.cross){const i=Math.max(start,Math.min(end-1,Math.round(start+p.cross.x/bw-.5))),x=X(i),y=Math.max(0,Math.min(mh,p.cross.y));cur=bars[i];seg(x,0,x,H-14,ink,[2,2]);seg(0,y,pw,y,ink,[2,2]);g.fillStyle='#37474f';g.fillRect(pw,y-7,AX,14);text((hi-y/mh*(hi-lo)).toFixed(dec),pw+3,y+3,'#fff');const when=new Date(cur.t*1000).toISOString().slice(0,16).replace('T',' '),cx=Math.max(0,Math.min(pw-92,x-46));g.fillStyle='#37474f';g.fillRect(cx,H-13,92,13);text(when,cx+3,H-3,'#fff')}
+ text(curSym+' '+p.tf+(bw*(p.count+PAD)>250?'  O '+cur.o.toFixed(dec)+'  H '+cur.h.toFixed(dec)+'  L '+cur.l.toFixed(dec)+'  C '+cur.c.toFixed(dec):''),4,11);if(panes.length>1&&panes[active]==p){g.strokeStyle='#2962ff';g.strokeRect(1,1,W-2,H-2)}}
 /* ---------- ordres et replay ---------- */
 const price=()=>base[pos-1].c;
 function beep(){try{const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.start();o.stop(a.currentTime+.4)}catch(e){}navigator.vibrate&&navigator.vibrate(400)}
@@ -165,14 +168,21 @@ function grab(p,y){for(const o of orders)for(const f of['sl','tp','price'])if(o[
 function trade(side){orders.push({side,kind:'market',price:price(),sl:0,tp:0,open:true});msg((side>0?'BUY':'SELL')+' à '+price()+' (SL / TP dans Outils, puis glissez les lignes)');redraw()}
 $('buy').onclick=()=>trade(1);$('sell').onclick=()=>trade(-1);
 $('closeall').onclick=()=>{[...orders].forEach(o=>o.open?close(o,price(),'Fermé'):orders.splice(orders.indexOf(o),1));redraw()};
-function gestures(p){const pts=new Map();let x0=0,moved=0,acc=0,dist=0;
- p.cv.onpointerdown=e=>{const i=panes.indexOf(p);if(i!=active){active=i;$('tfb').textContent=p.tf;redraw()}closeSheet();p.cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);x0=e.clientX;moved=dist=0;drag=!tool&&!cutting&&grab(p,e.offsetY)};
+function gestures(p){const pts=new Map();let x0=0,y0=0,moved=0,acc=0,dist=0,axis=false,hold=0,cross=false;
+ p.cv.onpointerdown=e=>{const i=panes.indexOf(p);if(i!=active){active=i;$('tfb').textContent=p.tf;redraw()}closeSheet();p.cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);clearTimeout(hold);
+  if(pts.size>1)return;x0=e.clientX;y0=e.clientY;moved=dist=0;cross=false;axis=e.offsetX>p.geo.pw;drag=!axis&&!tool&&!cutting&&grab(p,e.offsetY);if(p.cross){p.cross=null;draw(p)}
+  const at0={x:e.offsetX,y:e.offsetY};if(!axis&&!drag&&!tool&&!cutting)hold=setTimeout(()=>{if(moved<8&&pts.size==1){cross=true;p.cross=at0;draw(p)}},350)};
  p.cv.onpointermove=e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e);
   if(drag){drag.o[drag.f]=+at(p,e).p.toFixed(p.geo.dec);redraw();return}
-  if(pts.size==2){const[a,b]=[...pts.values()],d=Math.abs(a.clientX-b.clientX)||1;if(dist){p.count=Math.round(Math.max(20,Math.min(500,p.count*dist/d)));draw(p)}dist=d;moved=99;return}
-  const dx=e.clientX-x0;x0=e.clientX;moved+=Math.abs(dx);acc+=dx/p.geo.bw;const n=Math.trunc(acc);if(n){p.offset+=n;acc-=n;draw(p)}};
- p.cv.onpointerup=e=>{if(pts.size==1&&moved<8&&!drag&&(tool||cutting))tap(p,e);pts.delete(e.pointerId);drag=null;if(pts.size)x0=[...pts.values()][0].clientX};
- p.cv.onpointercancel=e=>{pts.delete(e.pointerId);drag=null};
+  if(pts.size==2){clearTimeout(hold);const[a,b]=[...pts.values()],d=Math.abs(a.clientX-b.clientX)||1;if(dist){p.count=Math.round(Math.max(20,Math.min(500,p.count*dist/d)));draw(p)}dist=d;moved=99;return}
+  if(cross){p.cross={x:e.offsetX,y:e.offsetY};draw(p);return}
+  const dx=e.clientX-x0,dy=e.clientY-y0;x0=e.clientX;y0=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+  if(axis){p.scale=Math.max(.1,Math.min(10,(p.scale||1)*Math.exp(dy/150)));draw(p);return}
+  if(p.scale)p.shiftY=(p.shiftY||0)+dy/p.geo.mh*(p.geo.hi-p.geo.lo);
+  acc+=dx/p.geo.bw;const n=Math.trunc(acc);p.offset+=n;acc-=n;if(n||p.scale)draw(p)};
+ p.cv.onpointerup=e=>{clearTimeout(hold);if(pts.size==1&&moved<8&&!drag){if(axis){p.scale=p.shiftY=0;draw(p)}else if(tool||cutting)tap(p,e)}pts.delete(e.pointerId);drag=null;if(pts.size){const q=[...pts.values()][0];x0=q.clientX;y0=q.clientY}};
+ p.cv.onpointercancel=e=>{clearTimeout(hold);pts.delete(e.pointerId);drag=null};
+ p.cv.oncontextmenu=e=>e.preventDefault();
  p.cv.onwheel=e=>{e.preventDefault();p.count=Math.max(20,Math.min(500,p.count+(e.deltaY>0?10:-10)));draw(p)}}
 function layout(n){const grid=$('grid'),old=panes,def=['M15','H1','H4','D1'];grid.innerHTML='';panes=[];active=0;
  grid.style.gridTemplateColumns=n==4?'1fr 1fr':'1fr';grid.style.gridTemplateRows=n==1?'1fr':'1fr 1fr';
@@ -207,7 +217,9 @@ tool(){const t=group('Dessin et alarme');for(const[k,n]of[['hline','Ligne horizo
  const tot=closed.reduce((a,b)=>a+b,0);el('p','Trades fermés : '+closed.length+' | gagnants : '+closed.filter(x=>x>0).length+' | résultat en prix : '+tot.toFixed(5))},
 screen(){const g=group('Nombre de graphiques');for(const n of[1,2,4])el('button',n+(n>1?' écrans':' écran'),panes.length==n?'on':'',()=>{closeSheet();layout(n)},g)},
 style(){field('Bougie haussière','color',st.up,v=>{st.up=v;saveStyle()});field('Bougie baissière','color',st.down,v=>{st.down=v;saveStyle()});field('Fond','color',st.bg,v=>{st.bg=v;saveStyle()});field('Grille','checkbox',st.grid,v=>{st.grid=v;saveStyle()});
- const g=group('Séparateur de période');for(const[k,n]of[['D','Jour'],['W','Semaine'],['M','Mois'],['','Aucun']])toggle(g,n,st.sep==k,()=>{st.sep=k;saveStyle()})},
+ const t=group('Type de graphique');for(const[k,n]of[['candle','Bougies'],['bar','Barres'],['line','Ligne']])toggle(t,n,st.type==k,()=>{st.type=k;saveStyle()});
+ el('p','Réticule : appui long. Échelle des prix : glissez l\'axe de droite (touchez-le pour revenir en automatique).');
+ const g=group('Séparateur de période');for(const[k,n]of[['auto','Auto (comme MT5)'],['D','Jour'],['W','Semaine'],['M','Mois'],['','Aucun']])toggle(g,n,st.sep==k,()=>{st.sep=k;saveStyle()})},
 market(){el('p','Touchez un symbole : il se charge, puis reste disponible hors ligne.');
  const iv=intervalSelect();
  for(const[title,list]of MARKETS){const g=group(title);for(const x of list.split(' '))el('button',x,x==curSym?'on':'',()=>load(x,iv.value),g)}
@@ -237,7 +249,7 @@ function keyRow(title,id,url){el('h4',title);const i=el('input');i.type='passwor
 function open(name){const s=$('sheet'),y=sheetName==name?s.scrollTop:0;s.innerHTML='';sheetName=name;s.style.display='block';el('button','Fermer ✕',null,closeSheet);PANELS[name]();s.scrollTop=y}
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>sheetName==b.dataset.p?closeSheet():open(b.dataset.p));
 /* ---------- données ---------- */
-function use(data,label,symbol){if(data.length<2)return msg('Aucune donnée lisible');stop();curSym=symbol;draws=store.get('draws_'+symbol,[]);pending=null;$('symb').textContent=symbol.slice(0,10);base=data.sort((a,b)=>a.t-b.t);pos=base.length;orders=[];alarms=[];closed=[];panes.forEach(p=>p.offset=0);closeSheet();msg(label+' : '+base.length+' bougies');refresh()}
+function use(data,label,symbol){if(data.length<2)return msg('Aucune donnée lisible');stop();panes.forEach(p=>{p.scale=p.shiftY=0;p.cross=null});curSym=symbol;draws=store.get('draws_'+symbol,[]);pending=null;$('symb').textContent=symbol.slice(0,10);base=data.sort((a,b)=>a.t-b.t);pos=base.length;orders=[];alarms=[];closed=[];panes.forEach(p=>p.offset=0);closeSheet();msg(label+' : '+base.length+' bougies');refresh()}
 const MARKETS=[['Devises','EUR/USD GBP/USD USD/JPY USD/CHF AUD/USD USD/CAD NZD/USD EUR/GBP EUR/JPY GBP/JPY EUR/CHF AUD/JPY EUR/AUD GBP/CHF CAD/JPY CHF/JPY'],
 ['Paires exotiques','USD/TRY USD/ZAR USD/MXN USD/SEK USD/NOK USD/DKK USD/PLN USD/HUF USD/CZK USD/SGD USD/HKD USD/THB USD/CNH EUR/TRY EUR/NOK EUR/SEK'],
 ['Or et métaux','XAU/USD XAG/USD XPT/USD XPD/USD XAU/EUR'],
