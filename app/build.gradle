@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'mg.backtest.fx'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'mg.backtest.fx'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1'
+    }
+}
