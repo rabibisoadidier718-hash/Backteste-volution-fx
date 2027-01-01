@@ -13,9 +13,10 @@ canvas{width:100%;height:100%;min-width:0;min-height:0;touch-action:none;display
 label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
 [data-p]{flex:1 0 auto;padding:8px 3px;font-size:12px}
 </style></head><body>
-<div class="bar"><button data-p="ind">Indicateurs</button><button data-p="tf" id="tfb">M15</button><button data-p="tool">Outils</button><button data-p="screen">Écrans</button><button data-p="style">Couleurs</button><button data-p="data">Données</button></div>
+<div class="bar" style="flex-wrap:wrap"><button data-p="market" id="symb">Marchés</button><button data-p="ind">Indicateurs</button><button data-p="tf" id="tfb">M15</button><button data-p="tool">Outils</button><button data-p="screen">Écrans</button><button data-p="style">Couleurs</button><button data-p="data">Données</button></div>
 <div id="msg"></div>
 <div id="grid"></div>
+<div class="bar"><button id="buy" class="buy">BUY</button><button id="sell" class="sell">SELL</button><button id="closeall">Fermer</button><span id="pnl">Aucune position</span></div>
 <div class="bar"><button id="cut">✂ Replay</button><button id="play">▶</button><button id="step">+1</button><select id="speed"><option value="600">x1</option><option value="200">x3</option><option value="60">x10</option></select><button id="end">Fin</button></div>
 <div id="sheet"></div>
 <script>
@@ -24,9 +25,10 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v)
 const MAIN=['M1','M5','M15','M30','H1','H2','H4','D1','W','MN'];
 const TF={M1:1,M5:5,M15:15,M30:30,H1:60,H2:120,H4:240,D1:'D',W:'W',MN:'M',M2:2,M3:3,M4:4,M10:10,M20:20,M45:45,H3:180,H6:360,H8:480,H12:720,'3MN':'Q','6MN':'H','12MN':'Y'};
 let base=[],pos=0,timer=null,cutting=false,panes=[],active=0,tool=null,pending=null,drag=null;
-let on=store.get('on',{}),draws=store.get('draws',[]),customs=store.get('customs',[]),alarms=[],orders=[],closed=[];
+let on=store.get('on',{}),draws=store.get('draws_demo',[]),customs=store.get('customs',[]),alarms=[],orders=[],closed=[];
 const st=Object.assign({up:'#26a69a',down:'#ef5350',bg:'#0d121c',grid:true,sep:'D',vp:false,mp:false},store.get('style',{}));
 const msg=s=>$('msg').textContent=s;
+let curSym='demo';const saveDraws=()=>store.set('draws_'+curSym,draws);
 /* ---------- calculs ---------- */
 const N=null,num=x=>x!=null&&isFinite(x);
 const map2=(a,b,f)=>a.map((x,i)=>num(x)&&num(b[i])?f(x,b[i]):N);
@@ -86,7 +88,9 @@ function activeInd(d){const out=[];for(const k in IND)if(on[k])out.push({name:k,
 /* ---------- bougies ---------- */
 function key(t,f){const x=TF[f]??f;if(typeof x=='number')return Math.floor(t/(x*60));const day=Math.floor(t/86400),d=new Date(t*1000),y=d.getUTCFullYear(),m=d.getUTCMonth();return x=='D'?day:x=='W'?Math.floor((day+3)/7):x=='M'?y*12+m:x=='Q'?y*4+Math.floor(m/3):x=='H'?y*2+Math.floor(m/6):y}
 function build(p){const a=[];let last=null,c;for(let i=0;i<pos;i++){const b=base[i],k=key(b.t,p.tf);if(k!==last){c={t:b.t,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v,i};a.push(c);last=k}else{if(b.h>c.h)c.h=b.h;if(b.l<c.l)c.l=b.l;c.c=b.c;c.v+=b.v}}p.bars=a}
-const refresh=()=>{panes.forEach(p=>{build(p);draw(p)})},redraw=()=>panes.forEach(draw);
+const pips=d=>/^[A-Z]{3}\/[A-Z]{3}$/.test(curSym)&&!/^X|BTC|ETH/.test(curSym)?(d/(curSym.endsWith('JPY')?.01:.0001)).toFixed(1)+' pips':+d.toFixed(5)+'';
+function pnl(){const open=orders.filter(o=>o.open),now=base.length?price():0,f=open.reduce((a,o)=>a+(now-o.price)*o.side,0),t=closed.reduce((a,b)=>a+b,0);$('pnl').textContent=(open.length?open.length+' pos. : '+pips(f):'Aucune position')+' | Total : '+pips(t)}
+const refresh=()=>{panes.forEach(p=>{build(p);draw(p)});pnl()},redraw=()=>{panes.forEach(draw);pnl()};
 /* ---------- dessin ---------- */
 const AX=56,PAD=5;
 function idx(p,t){const b=p.bars,n=b.length;let a=0,z=n-1;if(n>1&&t>b[n-1].t)return n-1+(t-b[n-1].t)/(b[n-1].t-b[n-2].t);while(a<z){const m=(a+z+1)>>1;b[m].t<=t?a=m:z=m-1}return a}
@@ -156,8 +160,11 @@ function tap(p,e){const q=at(p,e);
  else if(ONE[tool])draws.push({type:tool,a:q});
  else if(!pending){pending=q;msg('Touchez le deuxième point');redraw();return}
  else{draws.push({type:tool,a:pending,b:q});pending=null}
- store.set('draws',draws);tool=null;msg('');redraw()}
+ saveDraws();tool=null;msg('');redraw()}
 function grab(p,y){for(const o of orders)for(const f of['sl','tp','price'])if(o[f]&&!(f=='price'&&o.open)&&Math.abs(p.geo.Y(o[f])-y)<14)return{o,f}}
+function trade(side){orders.push({side,kind:'market',price:price(),sl:0,tp:0,open:true});msg((side>0?'BUY':'SELL')+' à '+price()+' (SL / TP dans Outils, puis glissez les lignes)');redraw()}
+$('buy').onclick=()=>trade(1);$('sell').onclick=()=>trade(-1);
+$('closeall').onclick=()=>{[...orders].forEach(o=>o.open?close(o,price(),'Fermé'):orders.splice(orders.indexOf(o),1));redraw()};
 function gestures(p){const pts=new Map();let x0=0,moved=0,acc=0,dist=0;
  p.cv.onpointerdown=e=>{const i=panes.indexOf(p);if(i!=active){active=i;$('tfb').textContent=p.tf;redraw()}closeSheet();p.cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);x0=e.clientX;moved=dist=0;drag=!tool&&!cutting&&grab(p,e.offsetY)};
  p.cv.onpointermove=e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e);
@@ -188,7 +195,7 @@ ind(){const over=group('Sur le graphique'),low=group('Sous le graphique');for(co
  el('button','Ajouter',null,()=>{try{const d={o:[1,1],h:[1,1],l:[1,1],c:[1,1],v:[1,1],t:[0,60]};runCustom(code.value,d);customs.push({name:name.value||'Perso '+(customs.length+1),code:code.value,over:over2.checked?1:0,on:true});store.set('customs',customs);open('ind');redraw()}catch(e){msg('Erreur de code : '+e.message)}})},
 tf(){const add=(title,keys)=>{const g=group(title);for(const k of keys)el('button',k,panes[active].tf==k?'on':'',()=>{const p=panes[active];p.tf=k;p.offset=0;$('tfb').textContent=k;closeSheet();build(p);draw(p)},g)};add('Unité de temps (écran sélectionné)',MAIN);add('Autres',Object.keys(TF).filter(k=>!MAIN.includes(k)))},
 tool(){const t=group('Dessin et alarme');for(const[k,n]of[['hline','Ligne horizontale'],['vline','Ligne verticale'],['trend','Tendance'],['ray','Demi-droite'],['rect','Rectangle'],['fib','Fibonacci'],['ruler','Règle'],['alarm','⏰ Alarme'],['erase','Gomme']])el('button',n,null,()=>{tool=k;pending=null;closeSheet();msg(n+' : touchez le graphique')},t);
- el('button','Tout effacer',null,()=>{draws=[];alarms=[];store.set('draws',draws);closeSheet();redraw()},t);
+ el('button','Tout effacer',null,()=>{draws=[];alarms=[];saveDraws();closeSheet();redraw()},t);
  el('h4','Ordres (prix actuel '+price()+')');const p=field('Prix (limite / stop)','number',''),sl=field('SL (facultatif)','number',''),tpi=field('TP (facultatif)','number','');
  const g=el('div',null,'g');for(const[n,side,kind]of[['BUY',1,'market'],['SELL',-1,'market'],['BUY LIMIT',1,'limit'],['SELL LIMIT',-1,'limit'],['BUY STOP',1,'stop'],['SELL STOP',-1,'stop']])el('button',n,side>0?'buy':'sell',()=>{
   const now=price(),at=kind=='market'?now:+p.value,s=+sl.value||0,t=+tpi.value||0;
@@ -201,12 +208,16 @@ tool(){const t=group('Dessin et alarme');for(const[k,n]of[['hline','Ligne horizo
 screen(){const g=group('Nombre de graphiques');for(const n of[1,2,4])el('button',n+(n>1?' écrans':' écran'),panes.length==n?'on':'',()=>{closeSheet();layout(n)},g)},
 style(){field('Bougie haussière','color',st.up,v=>{st.up=v;saveStyle()});field('Bougie baissière','color',st.down,v=>{st.down=v;saveStyle()});field('Fond','color',st.bg,v=>{st.bg=v;saveStyle()});field('Grille','checkbox',st.grid,v=>{st.grid=v;saveStyle()});
  const g=group('Séparateur de période');for(const[k,n]of[['D','Jour'],['W','Semaine'],['M','Mois'],['','Aucun']])toggle(g,n,st.sep==k,()=>{st.sep=k;saveStyle()})},
-data(){const sym=field('Paire','text',store.get('sym','EUR/USD'),v=>store.set('sym',v));sym.setAttribute('list','pairs');const dl=el('datalist');dl.id='pairs';for(const s of['EUR/USD','GBP/USD','USD/JPY','USD/CHF','AUD/USD','USD/CAD','NZD/USD','EUR/GBP','EUR/JPY','GBP/JPY','XAU/USD','BTC/USD'])el('option',null,null,null,dl).value=s;
- const k=field('Clé API Twelve Data','password',store.get('apikey',''),v=>store.set('apikey',v.trim()));
- const l=el('label','Bougies à charger'),iv=el('select',null,null,null,l);for(const[v,n]of[['1min','M1'],['5min','M5'],['15min','M15'],['1h','H1'],['1day','Jour']]){const o=el('option',n,null,null,iv);o.value=v}
- el('button','Charger',null,()=>load(sym.value.trim(),k.value.trim(),iv.value));
- catalog(v=>{sym.value=v;store.set('sym',v);msg(v+' choisi : touchez Charger')});
- el('h4','Ou importer un fichier CSV');const f=el('input');f.type='file';f.onchange=async()=>{const file=f.files[0];if(!file)return;const buf=await file.arrayBuffer(),u=new Uint8Array(buf);use(csv(new TextDecoder(u[0]==255?'utf-16le':'utf-8').decode(buf)),file.name)}}};
+market(){el('p','Touchez un symbole : il se charge, puis reste disponible hors ligne.');
+ const iv=intervalSelect();
+ for(const[title,list]of MARKETS){const g=group(title);for(const x of list.split(' '))el('button',x,x==curSym?'on':'',()=>load(x,iv.value),g)}
+ el('h4','Autre symbole');const other=el('input');other.placeholder='ex. EUR/CZK, SOL/USDT, IBM';el('button','Charger',null,()=>load(other.value.trim().toUpperCase(),iv.value));
+ const saved=group('Enregistrés (hors ligne)');db('readonly',t=>t.getAllKeys()).then(keys=>{if(!keys.length)el('p','Rien pour le moment.',null,null,saved);for(const k of keys){el('button','▶ '+k.replace('|',' '),null,()=>openSaved(k),saved);el('button','✕',null,async()=>{await db('readwrite',t=>t.delete(k));open('market')},saved)}}).catch(()=>el('p','Stockage indisponible',null,null,saved));
+ catalog(x=>load(x,iv.value))},
+data(){field('Clé Twelve Data','password',store.get('apikey',''),v=>store.set('apikey',v.trim()));
+ field('Clé Massive (ex-Polygon)','password',store.get('massive',''),v=>store.set('massive',v.trim()));
+ el('p','Crypto : Binance, sans clé. Devises et métaux : Massive si la clé est saisie, sinon Twelve Data. Actions : Twelve Data.');
+ el('h4','Importer un fichier CSV');const f=el('input');f.type='file';f.onchange=async()=>{const file=f.files[0];if(!file)return;const buf=await file.arrayBuffer(),u=new Uint8Array(buf),d=csv(new TextDecoder(u[0]==255?'utf-16le':'utf-8').decode(buf)),name=file.name.replace(/\.\w+$/,'').replace(/\|/g,' ');if(d.length<2)return msg('Aucune donnée lisible');use(d,name,name);save(name+'|CSV',d)}}};
 const lists={};
 function catalog(pick){el('h4','Toutes les paires (catalogue Twelve Data)');const q=el('input');q.placeholder='Rechercher : EUR, BTC, OIL, AAPL…';
  const cats=el('div',null,'g'),info=el('p'),out=el('div',null,'g');let list=[];
@@ -215,13 +226,33 @@ function catalog(pick){el('h4','Toutes les paires (catalogue Twelve Data)');cons
 function open(name){const s=$('sheet'),y=sheetName==name?s.scrollTop:0;s.innerHTML='';sheetName=name;s.style.display='block';el('button','Fermer ✕',null,closeSheet);PANELS[name]();s.scrollTop=y}
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>sheetName==b.dataset.p?closeSheet():open(b.dataset.p));
 /* ---------- données ---------- */
-function use(data,label){if(data.length<2)return msg('Aucune donnée lisible');stop();base=data.sort((a,b)=>a.t-b.t);pos=base.length;orders=[];alarms=[];closed=[];panes.forEach(p=>p.offset=0);closeSheet();msg(label+' : '+base.length+' bougies');refresh()}
-async function load(symbol,apikey,interval){if(!apikey)return msg('Entrez votre clé API');msg('Chargement…');try{const j=await(await fetch('https://api.twelvedata.com/time_series?outputsize=5000&timezone=UTC&interval='+interval+'&symbol='+encodeURIComponent(symbol)+'&apikey='+encodeURIComponent(apikey))).json();
- if(!j.values)throw Error(j.message||'réponse vide');store.set('apikey',apikey);store.set('sym',symbol);
- if(symbol!=store.get('drawsym')){draws=[];store.set('draws',draws);store.set('drawsym',symbol)}
- use(j.values.map(x=>({t:Date.parse(x.datetime.replace(' ','T')+(x.datetime.length>10?'Z':'T00:00Z'))/1000,o:+x.open,h:+x.high,l:+x.low,c:+x.close,v:+x.volume||1})),symbol+' '+interval)}catch(e){msg('Erreur : '+e.message)}}
+function use(data,label,symbol){if(data.length<2)return msg('Aucune donnée lisible');stop();curSym=symbol;draws=store.get('draws_'+symbol,[]);pending=null;$('symb').textContent=symbol.slice(0,10);base=data.sort((a,b)=>a.t-b.t);pos=base.length;orders=[];alarms=[];closed=[];panes.forEach(p=>p.offset=0);closeSheet();msg(label+' : '+base.length+' bougies');refresh()}
+const MARKETS=[['Devises','EUR/USD GBP/USD USD/JPY USD/CHF AUD/USD USD/CAD NZD/USD EUR/GBP EUR/JPY GBP/JPY EUR/CHF AUD/JPY EUR/AUD GBP/CHF CAD/JPY CHF/JPY'],
+['Paires exotiques','USD/TRY USD/ZAR USD/MXN USD/SEK USD/NOK USD/DKK USD/PLN USD/HUF USD/CZK USD/SGD USD/HKD USD/THB USD/CNH EUR/TRY EUR/NOK EUR/SEK'],
+['Or et métaux','XAU/USD XAG/USD XPT/USD XPD/USD XAU/EUR'],
+['Actions US','AAPL MSFT NVDA TSLA AMZN GOOGL META NFLX AMD JPM'],
+['Crypto','BTC/USDT ETH/USDT BNB/USDT SOL/USDT XRP/USDT ADA/USDT DOGE/USDT LTC/USDT']];
+const INTERVALS={'1min':['M1','1m',1,'minute'],'5min':['M5','5m',5,'minute'],'15min':['M15','15m',15,'minute'],'1h':['H1','1h',1,'hour'],'1day':['Jour','1d',1,'day']};
+function intervalSelect(){const l=el('label','Bougies à charger'),s=el('select',null,null,null,l);for(const k in INTERVALS){const o=el('option',INTERVALS[k][0],null,null,s);o.value=k}s.value=store.get('iv','1min');s.onchange=()=>store.set('iv',s.value);return s}
+/* stockage hors ligne */
+function db(mode,f){return new Promise((ok,ko)=>{const q=indexedDB.open('backtest',1);q.onupgradeneeded=()=>q.result.createObjectStore('data');q.onerror=()=>ko(q.error);q.onsuccess=()=>{const tx=q.result.transaction('data',mode),r=f(tx.objectStore('data'));tx.oncomplete=()=>{q.result.close();ok(r.result)};tx.onerror=()=>ko(tx.error)}})}
+const save=(k,d)=>db('readwrite',t=>t.put(d,k)).then(()=>store.set('last',k)).catch(()=>msg('Chargé, mais non enregistré hors ligne'));
+async function openSaved(k){const d=await db('readonly',t=>t.get(k));if(!d)return;use(d,k.replace('|',' ')+' (hors ligne)',k.split('|')[0]);store.set('last',k)}
+const getJSON=async url=>{const r=await fetch(url),j=await r.json();if(!r.ok)throw Error(j.message||j.error||j.msg||'erreur '+r.status);return j};
+async function fromBinance(sym,iv){let all=[],end='';for(let i=0;i<20;i++){const j=await getJSON('https://data-api.binance.vision/api/v3/klines?symbol='+sym.replace('/','')+'&interval='+INTERVALS[iv][1]+'&limit=1000'+end);all=j.concat(all);if(j.length<1000)break;end='&endTime='+(j[0][0]-1)}
+ return all.map(k=>({t:k[0]/1000,o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]||1}))}
+async function fromMassive(sym,iv,key){const[,,mult,span]=INTERVALS[iv],day=ms=>new Date(ms).toISOString().slice(0,10),now=Date.now();
+ const j=await getJSON('https://api.massive.com/v2/aggs/ticker/C:'+sym.replace('/','')+'/range/'+mult+'/'+span+'/'+day(now-720*864e5)+'/'+day(now)+'?sort=desc&limit=50000&apiKey='+encodeURIComponent(key));
+ if(!j.results)throw Error(j.message||j.error||'aucune donnée');return j.results.map(x=>({t:x.t/1000,o:x.o,h:x.h,l:x.l,c:x.c,v:x.v||1}))}
+async function fromTwelve(sym,iv,key){const j=await getJSON('https://api.twelvedata.com/time_series?outputsize=5000&timezone=UTC&interval='+iv+'&symbol='+encodeURIComponent(sym)+'&apikey='+encodeURIComponent(key));
+ if(!j.values)throw Error(j.message||'réponse vide');return j.values.map(x=>({t:Date.parse(x.datetime.replace(' ','T')+(x.datetime.length>10?'Z':'T00:00Z'))/1000,o:+x.open,h:+x.high,l:+x.low,c:+x.close,v:+x.volume||1}))}
+async function load(symbol,iv){if(!symbol)return;const crypto=/\/(USDT|USDC|BTC)$/.test(symbol)||/^(BTC|ETH|SOL|XRP|BNB|ADA|DOGE|LTC)\/USD$/.test(symbol),mk=store.get('massive',''),tk=store.get('apikey','');
+ const fx=/^[A-Z]{3}\/[A-Z]{3}$/.test(symbol);if(!crypto&&!(fx&&mk)&&!tk){msg('Entrez une clé API pour '+symbol);return open('data')}
+ closeSheet();msg('Chargement de '+symbol+'…');try{const sym=crypto?symbol.replace(/\/USD$/,'/USDT'):symbol,d=crypto?await fromBinance(sym,iv):fx&&mk?await fromMassive(sym,iv,mk):await fromTwelve(sym,iv,tk);
+ if(d.length<2)throw Error('aucune donnée');d.sort((a,b)=>a.t-b.t);use(d,sym+' '+INTERVALS[iv][0]+(crypto?' (Binance)':fx&&mk?' (Massive)':' (Twelve Data)'),sym);save(sym+'|'+INTERVALS[iv][0],d)}catch(e){msg('Erreur : '+e.message)}}
 function csv(text){return text.split(/\r?\n/).map(l=>{const f=l.trim().split(/[\t;, ]+/);if(!/^\d{4}[.\-\/]/.test(f[0]))return null;const hasT=/^\d\d:/.test(f[1]),t=Date.parse(f[0].replace(/[.\/]/g,'-').slice(0,10)+'T'+(hasT?f[1]:'00:00')+'Z')/1000,v=f.slice(hasT?2:1).map(Number);return isFinite(t)&&v.slice(0,4).every(isFinite)?{t,o:v[0],h:v[1],l:v[2],c:v[3],v:v[4]||1}:null}).filter(Boolean)}
 function demo(){let p=1.1,a=[],t=Date.UTC(2026,9,1)/1000;while(a.length<40000){t+=60;const d=new Date(t*1000).getUTCDay();if(d==0||d==6)continue;const o=p;p+=(Math.random()-.5)*.0003;a.push({t,o,c:p,h:Math.max(o,p)+Math.random()*.0001,l:Math.min(o,p)-Math.random()*.0001,v:1+Math.floor(Math.random()*100)})}return a}
-base=demo();pos=base.length;layout(store.get('screens',1));msg('Données de DÉMONSTRATION (fictives) : ouvrez « Données ».');
+base=demo();pos=base.length;layout(store.get('screens',1));msg('Données de DÉMONSTRATION (fictives) : ouvrez « Marchés ».');
 window.onresize=redraw;
+if(store.get('last',''))openSaved(store.get('last','')).catch(()=>{});
 </script></body></html>
