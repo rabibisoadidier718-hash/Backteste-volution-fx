@@ -2,7 +2,7 @@
 index.html
 
 
-Application Android de backtest : replay, unités de temps, Volume Profile, Market Profile, indicateurs et alarmes de prix (pendant le replay).
+Application Android de backtest : replay, unités de temps, 1, 2 ou 4 écrans, indicateurs (et indicateurs codés en JavaScript), Volume et Market Profile, outils de dessin, ordres simulés avec SL et TP, couleurs modifiables.
 
 ## Obtenir l'APK
 1. Onglet **Actions** du dépôt, puis le dernier « Construire l'APK » réussi.
