@@ -13,7 +13,7 @@ canvas{width:100%;height:100%;min-width:0;min-height:0;touch-action:none;display
 label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
 [data-p]{flex:1 0 auto;padding:8px 3px;font-size:12px}
 </style></head><body>
-<div class="bar" style="flex-wrap:wrap"><button data-p="market" id="symb">Marchés</button><button data-p="ind">Indicateurs</button><button data-p="tf" id="tfb">M15</button><button data-p="tool">Outils</button><button data-p="screen">Écrans</button><button data-p="style">Couleurs</button><button data-p="data">Données</button></div>
+<div class="bar" style="flex-wrap:wrap"><button data-p="market" id="symb">Marchés</button><button data-p="ind">Indicateurs</button><button data-p="tf" id="tfb">M15</button><button data-p="tool">Outils</button><button data-p="screen">Écrans</button><button data-p="style">Couleurs</button><button data-p="data">⚙ Paramètres</button></div>
 <div id="msg"></div>
 <div id="grid"></div>
 <div class="bar"><button id="buy" class="buy">BUY</button><button id="sell" class="sell">SELL</button><button id="closeall">Fermer</button><span id="pnl">Aucune position</span></div>
@@ -214,8 +214,9 @@ market(){el('p','Touchez un symbole : il se charge, puis reste disponible hors l
  el('h4','Autre symbole');const other=el('input');other.placeholder='ex. EUR/CZK, SOL/USDT, IBM';el('button','Charger',null,()=>load(other.value.trim().toUpperCase(),iv.value));
  const saved=group('Enregistrés (hors ligne)');db('readonly',t=>t.getAllKeys()).then(keys=>{if(!keys.length)el('p','Rien pour le moment.',null,null,saved);for(const k of keys){el('button','▶ '+k.replace('|',' '),null,()=>openSaved(k),saved);el('button','✕',null,async()=>{await db('readwrite',t=>t.delete(k));open('market')},saved)}}).catch(()=>el('p','Stockage indisponible',null,null,saved));
  catalog(x=>load(x,iv.value))},
-data(){field('Clé Twelve Data','password',store.get('apikey',''),v=>store.set('apikey',v.trim()));
- field('Clé Massive (ex-Polygon)','password',store.get('massive',''),v=>store.set('massive',v.trim()));
+data(){el('h4','Clés API');
+ keyRow('Twelve Data','apikey',k=>'https://api.twelvedata.com/time_series?symbol=EUR/USD&interval=1day&outputsize=1&apikey='+k);
+ keyRow('Massive (ex-Polygon)','massive',k=>'https://api.massive.com/v2/aggs/ticker/C:EURUSD/prev?apiKey='+k);
  el('p','Crypto : Binance, sans clé. Devises et métaux : Massive si la clé est saisie, sinon Twelve Data. Actions : Twelve Data.');
  el('h4','Importer un fichier CSV');const f=el('input');f.type='file';f.onchange=async()=>{const file=f.files[0];if(!file)return;const buf=await file.arrayBuffer(),u=new Uint8Array(buf),d=csv(new TextDecoder(u[0]==255?'utf-16le':'utf-8').decode(buf)),name=file.name.replace(/\.\w+$/,'').replace(/\|/g,' ');if(d.length<2)return msg('Aucune donnée lisible');use(d,name,name);save(name+'|CSV',d)}}};
 const lists={};
@@ -223,6 +224,16 @@ function catalog(pick){el('h4','Toutes les paires (catalogue Twelve Data)');cons
  const cats=el('div',null,'g'),info=el('p'),out=el('div',null,'g');let list=[];
  const show=()=>{const f=q.value.trim().toUpperCase(),m=list.filter(x=>(x.symbol+' '+(x.name||'')+' '+(x.currency_base||'')+' '+(x.currency_quote||'')).toUpperCase().includes(f));out.innerHTML='';info.textContent=list.length?m.length+' résultats'+(m.length>80?' (80 affichés, précisez la recherche)':''):'';m.slice(0,80).forEach(x=>el('button',x.symbol,null,()=>pick(x.symbol),out))};q.oninput=show;
  for(const[path,n]of[['forex_pairs','Forex'],['cryptocurrencies','Crypto'],['commodities','Matières premières'],['stocks?country=United%20States','Actions US'],['etfs?country=United%20States','ETF US']])el('button',n,null,async()=>{list=[];out.innerHTML='';info.textContent='Chargement…';try{if(!lists[path]){const j=await(await fetch('https://api.twelvedata.com/'+path)).json();if(!j.data)throw Error(j.message||'réponse vide');lists[path]=j.data}list=lists[path];show()}catch(e){info.textContent='Erreur : '+e.message}},cats)}
+function keyRow(title,id,url){el('h4',title);const i=el('input');i.type='password';i.placeholder='Collez la clé';i.value=store.get(id,'');i.style.width='100%';
+ const row=el('div',null,'g'),info=el('p'),show=(t,c)=>{info.textContent=t;info.style.color=c;i.style.borderColor=c||''};
+ const prev=store.get(id+'_etat',null);if(prev&&prev.key==i.value&&i.value)show(prev.text,prev.color);
+ i.oninput=()=>show('Non enregistrée','');
+ el('button','Enregistrer',null,async()=>{const key=i.value.trim();store.set(id,key);if(!key)return show('Clé effacée','');
+  show('Enregistrée, vérification…','#ffca28');let text,color;
+  try{const res=await fetch(url(encodeURIComponent(key))),j=await res.json(),code=j.status=='error'?j.code:res.status;
+   if(code==401||code==403){text='✖ Clé refusée';color='#ff5252'}else if(code==429){text='Limite atteinte : réessayez dans une minute';color='#ffca28'}else if(res.ok&&j.status!='error'&&j.status!='ERROR'){text='✔ Clé acceptée';color='#00e676'}else{text='Vérification impossible : '+(j.message||j.error||code);color='#ffca28'}}
+  catch(e){text='Enregistrée, mais non vérifiée (pas de connexion ?)';color='#ffca28'}
+  if(i.value.trim()!=key)return;store.set(id+'_etat',{key,text,color});show(text,color)},row)}
 function open(name){const s=$('sheet'),y=sheetName==name?s.scrollTop:0;s.innerHTML='';sheetName=name;s.style.display='block';el('button','Fermer ✕',null,closeSheet);PANELS[name]();s.scrollTop=y}
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>sheetName==b.dataset.p?closeSheet():open(b.dataset.p));
 /* ---------- données ---------- */
