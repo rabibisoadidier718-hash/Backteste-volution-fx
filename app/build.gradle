@@ -6,7 +6,13 @@ android {
         applicationId 'mg.backtest.fx'
         minSdk 24
         targetSdk 34
-        versionCode 8
-        versionName '0.8'
+        versionCode 9
+        versionName '0.9'
+    }
+    signingConfigs {
+        debug {
+            def ks = System.getenv('BACKTEST_KEYSTORE')
+            if (ks) storeFile file(ks)
+        }
     }
 }

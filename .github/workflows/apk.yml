@@ -12,6 +12,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # Clé de signature créée une fois puis réutilisée, pour mettre à jour sans désinstaller.
+      - uses: actions/cache@v4
+        with:
+          path: ~/signing
+          key: backtest-signing-v1
+      - name: Clé de signature
+        run: |
+          if [ ! -f ~/signing/debug.keystore ]; then
+            mkdir -p ~/signing
+            keytool -genkeypair -keystore ~/signing/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "BACKTEST_KEYSTORE=$HOME/signing/debug.keystore" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.10.2
